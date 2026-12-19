@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>PDF editor</title>
 <meta name="claude:search" content="A browser PDF editor: open a PDF, click any existing line of text to rewrite it, erase areas with a white-out box, add new text anywhere, move and restyle it, insert photos, draw a handwritten signature with mouse or finger and place it on the page, then save the edited PDF. Dark toolbar over a pale ice-blue workspace with pages shown as white sheets. Like a simple Acrobat-style text editor or white-out tool, with Cyrillic support.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -11,8 +11,8 @@
 :root{color-scheme:light dark;--bg:light-dark(#dff1f7,#041820);--ink:light-dark(#06222e,#dff1f7);--mut:light-dark(#3d5c68,#93b4c0);--bar:#06222e;--bar2:#123a4a;--pink:#ff2e7e;--card:light-dark(#ffffff,#0b2f3d)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+html{height:100%;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh)}
 button,select,input{font:inherit}
 @font-face{font-family:LS;src:url(fonts/LiberationSans-Regular.ttf);font-weight:400}
 @font-face{font-family:LS;src:url(fonts/LiberationSans-Bold.ttf);font-weight:700}
@@ -47,6 +47,7 @@ h1 b{color:var(--pink)}
 .ib{min-width:38px;min-height:38px;border-radius:9px;border:1px solid #2b5566;background:#0d3242;color:#dff1f7;cursor:pointer;font-size:15px}
 .ib[aria-pressed=true]{background:#dff1f7;color:#06222e}
 .ib:disabled{opacity:.4;cursor:default}
+.mob{display:none!important}
 .lb{display:inline-flex;align-items:center;gap:6px;padding:0 12px;font-size:14px;font-weight:500}
 #zl{min-width:48px;text-align:center;color:#dff1f7;font-size:14px}
 #hint{padding:8px 16px;font-size:14px;color:var(--mut);background:light-dark(#cfe8f1,#072431);border-bottom:1px solid light-dark(#b9dbe7,#0f3646)}
@@ -54,11 +55,12 @@ h1 b{color:var(--pink)}
 </style>
 <header>
   <h1>PDF<b>·</b>editor</h1>
-  <label class="btn" for="file">Open PDF</label><input type="file" id="file" accept="application/pdf,.pdf">
+  <label class="btn" id="openb" for="file">Open PDF</label><input type="file" id="file" accept="application/pdf,.pdf">
   <span id="fname">No file selected</span>
-  <label class="grp" title="Saves edited pages as images so the old text does not remain under the patches"><input type="checkbox" id="flat"> Fully remove old text</label>
-  <button class="btn" id="close" hidden title="Close this file">✕ Close</button>
-  <button class="btn hot" id="save" disabled>Save PDF</button>
+  <span hidden id="ph-flat"></span><label class="grp" id="g-flat" title="Saves edited pages as images so the old text does not remain under the patches"><input type="checkbox" id="flat"> Fully remove old text</label>
+  <button class="btn mob" id="mundo" title="Undo" disabled>↶</button>
+  <button class="btn" id="close" hidden title="Close this file">✕<span class="tx"> Close</span></button>
+  <button class="btn hot" id="save" disabled>Save<span class="tx"> PDF</span></button>
 </header>
 <div class="tools">
   <div class="seg" role="group" aria-label="Tool">
@@ -67,36 +69,39 @@ h1 b{color:var(--pink)}
     <button data-m="erase" aria-pressed="false">▭ Erase</button>
     <button data-m="select" aria-pressed="false">↖ Select</button>
   </div>
-  <div class="grp">
+  <span hidden id="ph-style"></span><div class="grp" id="g-style">
     <select id="fam" aria-label="Font"><option value="sans">Sans serif</option><option value="serif">Serif</option></select>
     <input type="number" id="size" min="4" max="200" step="0.5" value="11" aria-label="Size">
     <button class="ib" id="bold" aria-pressed="false" title="Bold"><b>B</b></button>
     <input type="color" id="color" value="#000000" title="Text colour">
   </div>
-  <div class="grp">
+  <div class="grp" id="g-insert">
     <label class="ib lb" for="imgf" title="Insert a photo or image">🖼 Photo</label><input type="file" id="imgf" accept="image/*" hidden>
     <button class="ib lb" id="sigb" title="Draw a signature">✍ Signature</button>
   </div>
-  <div class="grp">Fill
+  <span hidden id="ph-fill"></span><div class="grp" id="g-fill">Fill
     <select id="fillm" aria-label="Erase fill"><option value="auto">match background</option><option value="custom">custom colour</option></select>
     <input type="color" id="fill" value="#ffffff" title="Fill colour">
   </div>
-  <div class="grp">
+  <div class="grp" id="g-hist">
     <button class="ib" id="undo" title="Undo (Ctrl+Z)" disabled>↶</button>
     <button class="ib" id="redo" title="Redo (Ctrl+Y)" disabled>↷</button>
     <button class="ib" id="del" title="Delete selected (Delete)" disabled>🗑</button>
   </div>
   <div class="grp">
     <button class="ib" id="zo" title="Zoom out">−</button><span id="zl">100%</span><button class="ib" id="zi" title="Zoom in">+</button>
+    <button class="ib lb" id="zfit" title="Fit page width">Fit</button>
   </div>
+  <label class="btn mob" for="file">Open another PDF</label>
 </div>
 <div id="hint"></div>
 
 <style>
 #ws{flex:1;overflow:auto;position:relative;padding:24px 16px 80px}
-#pages{display:flex;flex-direction:column;align-items:center;gap:22px}
-.pg{position:relative;background:#fff;box-shadow:0 1px 3px #06222e33,0 10px 30px #06222e22;touch-action:pan-x pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
-body[data-mode=erase] .pg,body[data-mode=add] .pg{touch-action:none}
+#pages{display:flex;flex-direction:column;align-items:center;gap:22px;width:max-content;min-width:100%;transform-origin:0 0}
+#ws,.pg{touch-action:pan-x pan-y}
+.pg{position:relative;background:#fff;box-shadow:0 1px 3px #06222e33,0 10px 30px #06222e22;user-select:none;-webkit-user-select:none}
+body[data-mode=erase] .pg,.obj{touch-action:none}
 .pg canvas{position:absolute;inset:0;width:100%;height:100%}
 .tl,.ol{position:absolute;inset:0}
 .tl{pointer-events:none}
@@ -155,6 +160,57 @@ body.drag #drop,body.drag #ws{outline:3px solid var(--pink);outline-offset:-6px}
   </div>
   <div id="pages"></div>
 </main>
+<div id="ctx" hidden><button class="ib lb" id="mdone">Done</button><button class="ib" id="mdel" title="Delete">🗑</button></div>
+<nav id="mnav" aria-label="Tools">
+  <button data-m="edit" aria-pressed="true"><i>✎</i>Edit</button>
+  <button data-m="add" aria-pressed="false"><i>T</i>Text</button>
+  <button data-m="erase" aria-pressed="false"><i>▭</i>Erase</button>
+  <button id="msig"><i>✍</i>Sign</button>
+  <label for="imgf" role="button"><i>🖼</i>Photo</label>
+  <button id="mmore" aria-expanded="false"><i>⋯</i>More</button>
+</nav>
+<style>
+#ctx,#mnav{display:none}
+#ctx [hidden]{display:none!important}
+@media (pointer:coarse){.rh{width:30px;height:30px;right:-15px;bottom:-15px}}
+@media (max-width:760px){
+  .mob{display:inline-flex!important}
+  header{padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));flex-wrap:nowrap;gap:8px}
+  h1{font-size:19px}
+  body.has-file h1,body.has-file #openb{display:none}
+  .tx{display:none}
+  .btn{padding:0 12px;min-height:44px}
+  #mundo,#close{min-width:44px;justify-content:center;padding:0}
+  body:not(.has-file) #mundo{display:none!important}
+  #fname{font-size:13px}
+  #hint{display:none}
+  .tools{display:none;position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:5;border-radius:16px 16px 0 0;padding:14px 16px 16px;gap:14px;box-shadow:0 -10px 30px #0006;flex-direction:column;align-items:stretch}
+  body.more .tools{display:flex}
+  .tools .seg,#g-insert{display:none}
+  .tools .grp{font-size:14px;gap:10px}
+  .tools .ib{min-width:44px;min-height:44px}
+  #ws{padding:12px 8px 32px}
+  body.has-file #mnav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:var(--bar);padding:4px 4px env(safe-area-inset-bottom);border-top:1px solid #16404f}
+  #mnav button,#mnav label{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:58px;border:0;background:none;color:#93b4c0;font-size:12px;font-weight:500;border-radius:12px;cursor:pointer;touch-action:manipulation}
+  #mnav i{font-style:normal;font-size:20px;line-height:1.1;color:#dff1f7}
+  #mnav [aria-pressed=true],#mnav [aria-expanded=true]{background:#0d3242;color:#fff}
+  #mnav [aria-pressed=true] i{color:var(--pink)}
+  #ctx:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#0d3242;border-top:1px solid #16404f;padding:8px 10px;color:#93b4c0}
+  #ctx .grp{gap:8px}
+  #ctx .ib,#ctx select,#ctx input{min-height:44px;height:44px}
+  #ctx input[type=color]{width:44px}
+  #ctx #fillm{max-width:150px}
+  #ctx #fam{max-width:112px}
+  #ctx #size{width:64px}
+  #mdone{background:var(--pink);border-color:var(--pink);color:#fff;margin-left:auto;order:9}
+  #mdel{order:8}
+  #toast{bottom:calc(140px + env(safe-area-inset-bottom))}
+  #sigm{padding:0;place-items:end stretch}
+  .sigc{border-radius:18px 18px 0 0;padding:16px 16px max(16px,env(safe-area-inset-bottom))}
+  #pad{height:min(46vh,300px)}
+  .sigc p{font-size:13px}
+}
+</style>
 <div id="toast" role="status"></div>
 
 <style>
@@ -220,11 +276,17 @@ function toast(msg, ms = 3200) {
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), ms);
 }
 
+const MHINTS = {edit: 'Tap a line of text to rewrite it. Pinch to zoom in.', add: 'Tap where the new text should go. Pinch to zoom in.', erase: 'Drag over an area to erase it. Pick another tool to scroll.', select: 'Tap an item to move it'};
+const mq = matchMedia('(max-width: 760px)');
+const mobile = () => mq.matches;
+let quiet = false;
 function setMode(m) {
   if (S.editing) document.activeElement?.blur();
   S.mode = m; document.body.dataset.mode = m;
-  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
+  document.querySelectorAll('.seg button,#mnav [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
   $('hint').innerHTML = HINTS[m];
+  if (mobile() && S.bytes && !quiet) toast(MHINTS[m]);
+  updateCtx();
 }
 
 const byId = id => S.objs.find(o => o.id === id);
@@ -232,7 +294,16 @@ const snap = () => JSON.stringify(S.objs);
 function push() { S.dirty = true; S.hist.push(snap()); if (S.hist.length > 200) S.hist.shift(); S.fut = []; btns(); }
 function undo() { if (S.editing) document.activeElement?.blur(); if (!S.hist.length) return; S.fut.push(snap()); S.objs = JSON.parse(S.hist.pop()); if (S.sel && !byId(S.sel)) S.sel = null; redraw(); }
 function redo() { if (!S.fut.length) return; S.hist.push(snap()); S.objs = JSON.parse(S.fut.pop()); if (S.sel && !byId(S.sel)) S.sel = null; redraw(); }
-function btns() { $('undo').disabled = !S.hist.length; $('redo').disabled = !S.fut.length; $('del').disabled = !S.sel; }
+function updateCtx() {
+  const c = $('ctx');
+  if (!mobile() || !S.bytes) { c.hidden = true; return; }
+  const o = S.sel && byId(S.sel);
+  const text = o?.type === 'text' || (!o && S.mode === 'add');
+  const fill = o?.type === 'rect' || (!o && S.mode === 'erase');
+  $('g-style').hidden = !text; $('g-fill').hidden = !fill; $('mdel').hidden = !o; $('mdone').hidden = !S.editing;
+  c.hidden = !(text || fill || o || S.editing);
+}
+function btns() { updateCtx(); $('mundo').disabled = !S.hist.length; $('undo').disabled = !S.hist.length; $('redo').disabled = !S.fut.length; $('del').disabled = !S.sel; }
 
 // ---------- loading ----------
 async function openFile(file) {
@@ -243,7 +314,7 @@ async function openFile(file) {
     const doc = await pdfjs.getDocument({data: bytes.slice(), isEvalSupported: false}).promise;
     S.doc = doc; S.bytes = bytes; S.name = file.name; S.objs = []; S.hist = []; S.fut = []; S.sel = null; S.pages = [];
     $('fname').textContent = file.name + ' · ' + doc.numPages + ' pages';
-    $('drop').hidden = true; $('save').disabled = false; $('close').hidden = false; S.dirty = false;
+    document.body.classList.add('has-file'); $('drop').hidden = true; $('save').disabled = false; $('close').hidden = false; S.dirty = false;
     const box = $('pages'); box.replaceChildren();
     let maxW = 0;
     for (let i = 0; i < doc.numPages; i++) {
@@ -278,8 +349,7 @@ async function openFile(file) {
         });
       } catch (e) { /* page without text layer */ }
     }
-    const avail = $('ws').clientWidth - 40;
-    S.zoom = Math.max(0.4, Math.min(1.6, Math.round(avail / maxW * 20) / 20));
+    S.maxW = maxW; S.zoom = fitZoom();
     btns(); await renderAll();
     if (!S.pages.some(p => p.items.length)) toast('This PDF has no text layer (looks like a scan). Use “Erase” and “Add text”.', 6000);
   } catch (e) {
@@ -287,6 +357,10 @@ async function openFile(file) {
   }
 }
 
+function fitZoom() {
+  const avail = $('ws').clientWidth - (mobile() ? 18 : 40);
+  return Math.max(0.3, Math.min(1.6, Math.floor(avail / (S.maxW || 600) * 100) / 100));
+}
 let renderGen = 0;
 async function renderAll() {
   const gen = ++renderGen;
@@ -295,7 +369,8 @@ async function renderAll() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   for (const p of S.pages) {
     if (gen !== renderGen) return;
-    const vp = p.page.getViewport({scale: S.zoom * dpr});
+    const cap = Math.sqrt(12e6 / (p.vp1.width * p.vp1.height));
+    const vp = p.page.getViewport({scale: Math.min(S.zoom * dpr, cap)});
     const c = document.createElement('canvas');
     c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
     try { p.task?.cancel(); } catch {}
@@ -429,6 +504,8 @@ function startEdit(id, pushed, pt) {
   if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
   el.focus();
   caretAt(el, pt);
+  updateCtx();
+  if (mobile()) setTimeout(() => { if (S.editing === id) el.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'smooth'}); }, 350);
   el.addEventListener('blur', () => {
     el.contentEditable = 'false';
     S.editing = null;
@@ -460,14 +537,28 @@ function applyProp(fn) {
 
 // ---------- pointer handling ----------
 function bindPage(p) {
-  let drag = null;
+  let drag = null, tap = null;
+  p.el.addEventListener('pointermove', e => { if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap = null; });
+  p.el.addEventListener('pointercancel', () => { tap = null; });
+  p.el.addEventListener('pointerup', e => {
+    if (!tap) return;
+    const t = tap; tap = null;
+    if (S.editing) document.activeElement?.blur();
+    if (t.kind === 'ti') editItem(p, t.k, {x: t.x, y: t.y});
+    else addText(p, t.u.x, t.u.y);
+  });
   const unit = e => { const r = p.el.getBoundingClientRect(); return {x: (e.clientX - r.left) / S.zoom, y: (e.clientY - r.top) / S.zoom}; };
   p.el.addEventListener('pointerdown', e => {
     if (e.button > 0) return;
     const oe = e.target.closest('.obj');
     if (oe && oe.isContentEditable) return;
-    if (S.editing) document.activeElement?.blur();
     const u = unit(e);
+    const ti0 = e.target.closest('.ti');
+    if (e.pointerType !== 'mouse' && !oe && !e.target.classList.contains('rh') && ((ti0 && S.mode === 'edit') || S.mode === 'add')) {
+      tap = ti0 && S.mode === 'edit' ? {kind: 'ti', k: +ti0.dataset.i, x: e.clientX, y: e.clientY} : {kind: 'add', u, x: e.clientX, y: e.clientY};
+      return;
+    }
+    if (S.editing) document.activeElement?.blur();
     if (e.target.classList.contains('rh') && oe) {
       const o = byId(+oe.dataset.id); if (!o) return;
       e.preventDefault();
@@ -751,7 +842,8 @@ function closeFile() {
   Object.values(S.imgs).forEach(im => URL.revokeObjectURL(im.url));
   Object.assign(S, {doc: null, bytes: null, name: '', pages: [], objs: [], imgs: {}, sel: null, editing: null, hist: [], fut: [], dirty: false});
   $('pages').replaceChildren();
-  $('drop').hidden = false; $('save').disabled = true; b.hidden = true;
+  document.body.classList.remove('has-file', 'more'); $('mmore').setAttribute('aria-expanded', false);
+  $('drop').hidden = false; $('save').disabled = true; b.hidden = true; updateCtx();
   $('fname').textContent = 'No file selected';
   btns(); $('ws').scrollTop = 0;
 }
@@ -793,6 +885,73 @@ document.addEventListener('keydown', e => {
 ['dragleave', 'drop'].forEach(t => addEventListener(t, e => { e.preventDefault(); if (t === 'drop' || !e.relatedTarget) document.body.classList.remove('drag'); }));
 addEventListener('drop', e => { const f = [...(e.dataTransfer?.files || [])].find(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)); if (f) openFile(f); else toast('Drop a PDF file'); });
 
+// ---------- mobile layout ----------
+function layout() {
+  if (mobile()) {
+    $('ctx').prepend($('g-style'), $('g-fill'));
+    document.querySelector('.tools label.mob').before($('g-flat'));
+  } else {
+    $('ph-style').after($('g-style')); $('ph-fill').after($('g-fill')); $('ph-flat').after($('g-flat'));
+    $('g-style').hidden = false; $('g-fill').hidden = false;
+    document.body.classList.remove('more'); $('mmore').setAttribute('aria-expanded', false);
+  }
+  updateCtx();
+}
+mq.addEventListener('change', layout);
+const sheet = open => { document.body.classList.toggle('more', open); $('mmore').setAttribute('aria-expanded', open); };
+document.querySelectorAll('#mnav [data-m]').forEach(b => b.addEventListener('click', () => { sheet(false); setMode(b.dataset.m); }));
+$('mmore').addEventListener('click', () => sheet(!document.body.classList.contains('more')));
+$('msig').addEventListener('click', () => { sheet(false); openSig(); });
+$('mnav').querySelector('label').addEventListener('click', () => sheet(false));
+$('ws').addEventListener('pointerdown', () => sheet(false));
+$('mundo').addEventListener('click', undo);
+$('zfit').addEventListener('click', () => { S.zoom = fitZoom(); renderAll(); });
+$('mdone').addEventListener('click', () => { document.activeElement?.blur(); select(null); });
+$('mdel').addEventListener('click', () => { if (S.editing) document.activeElement?.blur(); removeSel(); });
+
+// keep the bars above the on-screen keyboard (iOS does not resize the layout)
+const vv = window.visualViewport;
+if (vv) {
+  const fitVV = () => {
+    document.body.style.setProperty('--vvh', vv.height + 'px');
+    document.body.style.setProperty('--vvt', vv.offsetTop + 'px');
+  };
+  vv.addEventListener('resize', fitVV); vv.addEventListener('scroll', fitVV); fitVV();
+}
+
+// two-finger pinch to zoom the pages
+{
+  const ws = $('ws'), pages = $('pages');
+  let pz = null;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  ws.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2 || !S.pages.length) return;
+    e.preventDefault();
+    const [a, b] = e.touches, mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
+    const pr = pages.getBoundingClientRect(), r0 = S.pages[0].el.getBoundingClientRect();
+    pz = {d0: dist(e.touches), z0: S.zoom, k: 1, mx, my, fx: (mx - r0.left) / S.zoom, fy: (my - r0.top) / S.zoom};
+    pages.style.transformOrigin = `${mx - pr.left}px ${my - pr.top}px`;
+  }, {passive: false});
+  ws.addEventListener('touchmove', e => {
+    if (!pz || e.touches.length !== 2) return;
+    e.preventDefault();
+    pz.k = Math.max(0.3 / pz.z0, Math.min(4 / pz.z0, dist(e.touches) / pz.d0));
+    pages.style.transform = `scale(${pz.k})`;
+  }, {passive: false});
+  const endPinch = e => {
+    if (!pz || e.touches.length >= 2) return;
+    const z = Math.round(pz.z0 * pz.k * 100) / 100, f = pz;
+    pz = null; pages.style.transform = '';
+    if (Math.abs(z - f.z0) < 0.01) return;
+    S.zoom = z; pages.style.setProperty('--s', z);
+    const r0 = S.pages[0].el.getBoundingClientRect();
+    ws.scrollLeft += r0.left + f.fx * z - f.mx; ws.scrollTop += r0.top + f.fy * z - f.my;
+    renderAll();
+  };
+  ws.addEventListener('touchend', endPinch); ws.addEventListener('touchcancel', endPinch);
+}
+
+layout();
 setMode('edit');
 }
 </script>
