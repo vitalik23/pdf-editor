@@ -313,7 +313,7 @@ async function openFile(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const doc = await pdfjs.getDocument({data: bytes.slice(), isEvalSupported: false}).promise;
     S.doc = doc; S.bytes = bytes; S.name = file.name; S.objs = []; S.hist = []; S.fut = []; S.sel = null; S.pages = [];
-    $('fname').textContent = file.name + ' · ' + doc.numPages + ' pages';
+    $('fname').textContent = file.name + ' · ' + doc.numPages + (doc.numPages === 1 ? ' page' : ' pages');
     document.body.classList.add('has-file'); $('drop').hidden = true; $('save').disabled = false; $('close').hidden = false; S.dirty = false;
     const box = $('pages'); box.replaceChildren();
     let maxW = 0;
