@@ -32,6 +32,8 @@ h1 b{color:var(--pink)}
 .btn:hover{border-color:#5f8a9a}
 .btn:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
 .btn.hot{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
+.btn[hidden]{display:none}
+.btn.warn{background:#7a1838;border-color:var(--pink)}
 .btn:disabled{opacity:.45;cursor:default}
 #file{position:absolute;width:1px;height:1px;opacity:0}
 .tools{background:var(--bar);border-top:1px solid #16404f;color:#dff1f7;padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
@@ -55,6 +57,7 @@ h1 b{color:var(--pink)}
   <label class="btn" for="file">Open PDF</label><input type="file" id="file" accept="application/pdf,.pdf">
   <span id="fname">No file selected</span>
   <label class="grp" title="Saves edited pages as images so the old text does not remain under the patches"><input type="checkbox" id="flat"> Fully remove old text</label>
+  <button class="btn" id="close" hidden title="Close this file">✕ Close</button>
   <button class="btn hot" id="save" disabled>Save PDF</button>
 </header>
 <div class="tools">
@@ -207,7 +210,7 @@ const HINTS = {
   edit: '<b>Edit text:</b> hover over a line in the document and click — the old text is covered by a patch and you can type new text. Enter — new line, Esc — done.',
   add: '<b>Add text:</b> click anywhere on the page and type. You can drag the finished text.',
   erase: '<b>Erase:</b> drag a rectangle over the area to remove. The fill colour is picked from the background automatically.',
-  select: '<b>Select:</b> click added text, an image or a patch to move it, restyle it or delete it (Delete). Double-click to edit text.'
+  select: '<b>Select:</b> click added text, an image or a patch to move it, restyle it or delete it (Delete). Click text to edit it.'
 };
 
 window.claude?.use?.('downloads').then(d => { S.dl = d; }).catch(() => {});
@@ -226,7 +229,7 @@ function setMode(m) {
 
 const byId = id => S.objs.find(o => o.id === id);
 const snap = () => JSON.stringify(S.objs);
-function push() { S.hist.push(snap()); if (S.hist.length > 200) S.hist.shift(); S.fut = []; btns(); }
+function push() { S.dirty = true; S.hist.push(snap()); if (S.hist.length > 200) S.hist.shift(); S.fut = []; btns(); }
 function undo() { if (S.editing) document.activeElement?.blur(); if (!S.hist.length) return; S.fut.push(snap()); S.objs = JSON.parse(S.hist.pop()); if (S.sel && !byId(S.sel)) S.sel = null; redraw(); }
 function redo() { if (!S.fut.length) return; S.hist.push(snap()); S.objs = JSON.parse(S.fut.pop()); if (S.sel && !byId(S.sel)) S.sel = null; redraw(); }
 function btns() { $('undo').disabled = !S.hist.length; $('redo').disabled = !S.fut.length; $('del').disabled = !S.sel; }
@@ -240,7 +243,7 @@ async function openFile(file) {
     const doc = await pdfjs.getDocument({data: bytes.slice(), isEvalSupported: false}).promise;
     S.doc = doc; S.bytes = bytes; S.name = file.name; S.objs = []; S.hist = []; S.fut = []; S.sel = null; S.pages = [];
     $('fname').textContent = file.name + ' · ' + doc.numPages + ' pages';
-    $('drop').hidden = true; $('save').disabled = false;
+    $('drop').hidden = true; $('save').disabled = false; $('close').hidden = false; S.dirty = false;
     const box = $('pages'); box.replaceChildren();
     let maxW = 0;
     for (let i = 0; i < doc.numPages; i++) {
@@ -381,7 +384,7 @@ function sample(p, x, y, w, h) {
 }
 
 // ---------- actions ----------
-function editItem(p, k) {
+function editItem(p, k, pt) {
   const it = p.items[k]; if (!it) return;
   const src = p.i + ':' + k;
   if (S.objs.some(o => o.src === src)) return;
@@ -396,7 +399,7 @@ function editItem(p, k) {
   const t = {id: S.nid++, pg: p.i, type: 'text', x: it.x, y: it.base - K[it.fam] * size, size, text: it.str, color: col.fg, bold, fam: it.fam, src};
   S.objs.push(t);
   S.sel = t.id; redraw(); select(t.id);
-  startEdit(t.id, true);
+  startEdit(t.id, true, pt);
 }
 function addText(p, x, y) {
   if (S.editing) document.activeElement?.blur();
@@ -406,7 +409,18 @@ function addText(p, x, y) {
   S.objs.push(t); redraw(); select(t.id);
   startEdit(t.id, true);
 }
-function startEdit(id, pushed) {
+function caretAt(el, pt) {
+  let r = null;
+  if (pt) {
+    if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(pt.x, pt.y);
+    else if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(pt.x, pt.y); if (c) { r = document.createRange(); r.setStart(c.offsetNode, c.offset); } }
+    if (r && !el.contains(r.startContainer)) r = null;
+  }
+  if (!r) { r = document.createRange(); r.selectNodeContents(el); r.collapse(false); }
+  r.collapse(true);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function startEdit(id, pushed, pt) {
   const o = byId(id); if (!o || o.type !== 'text') return;
   const el = document.querySelector(`.obj[data-id="${id}"]`); if (!el) return;
   if (!pushed) push();
@@ -414,8 +428,7 @@ function startEdit(id, pushed) {
   el.contentEditable = 'plaintext-only';
   if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
   el.focus();
-  const r = document.createRange(); r.selectNodeContents(el);
-  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  caretAt(el, pt);
   el.addEventListener('blur', () => {
     el.contentEditable = 'false';
     S.editing = null;
@@ -465,11 +478,11 @@ function bindPage(p) {
       const o = byId(+oe.dataset.id); if (!o) return;
       e.preventDefault(); select(o.id);
       const el = p.ol.querySelector(`[data-id="${o.id}"]`);
-      drag = {type: 'move', o, sx: u.x, sy: u.y, ox: o.x, oy: o.y, moved: false, el};
+      drag = {type: 'move', o, sx: u.x, sy: u.y, ox: o.x, oy: o.y, moved: false, el, pt: {x: e.clientX, y: e.clientY}};
       p.el.setPointerCapture(e.pointerId); return;
     }
     const ti = e.target.closest('.ti');
-    if (ti && S.mode === 'edit') { e.preventDefault(); editItem(p, +ti.dataset.i); return; }
+    if (ti && S.mode === 'edit') { e.preventDefault(); editItem(p, +ti.dataset.i, {x: e.clientX, y: e.clientY}); return; }
     if (S.mode === 'erase') {
       e.preventDefault(); select(null);
       const pv = document.createElement('div'); pv.className = 'pv'; p.el.append(pv);
@@ -506,7 +519,7 @@ function bindPage(p) {
     const d = drag; drag = null;
     if (d.type === 'resize') return;
     if (d.type === 'move') {
-      if (!d.moved && d.o.type === 'text' && S.mode !== 'select' && S.mode !== 'erase') startEdit(d.o.id);
+      if (!d.moved && d.o.type === 'text') startEdit(d.o.id, false, d.pt);
     } else {
       d.pv.remove();
       const r = d.r;
@@ -610,7 +623,7 @@ async function save() {
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
-    toast('PDF saved');
+    S.dirty = false; toast('PDF saved');
   } catch (e) {
     if (e?.code === 'declined') toast('Save cancelled');
     else { console.error(e); toast('Could not save: ' + (e?.message || e), 6000); }
@@ -656,7 +669,7 @@ function placeImage(key, wantW) {
   push();
   const o = {id: S.nid++, pg: p.i, type: 'img', key, x: (p.vp1.width - w) / 2, y, w, h};
   S.objs.push(o);
-  setMode('select'); redraw(); select(o.id);
+  redraw(); select(o.id);
   toast('Drag it into place. The pink corner resizes it.');
 }
 $('imgf').addEventListener('change', async e => {
@@ -721,6 +734,29 @@ $('sigok').addEventListener('click', async () => {
 $('sigb').addEventListener('click', openSig);
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sigm').hidden) closeSig(); });
 
+// ---------- closing the file ----------
+function closeFile() {
+  const b = $('close');
+  if (S.dirty && !b.classList.contains('warn')) {
+    b.classList.add('warn'); b.textContent = 'Unsaved changes — click again';
+    clearTimeout(closeFile.t);
+    closeFile.t = setTimeout(() => { b.classList.remove('warn'); b.textContent = '✕ Close'; }, 4000);
+    return;
+  }
+  clearTimeout(closeFile.t); b.classList.remove('warn'); b.textContent = '✕ Close';
+  if (S.editing) document.activeElement?.blur();
+  renderGen++;
+  S.pages.forEach(p => { try { p.task?.cancel(); } catch {} });
+  try { S.doc?.destroy(); } catch {}
+  Object.values(S.imgs).forEach(im => URL.revokeObjectURL(im.url));
+  Object.assign(S, {doc: null, bytes: null, name: '', pages: [], objs: [], imgs: {}, sel: null, editing: null, hist: [], fut: [], dirty: false});
+  $('pages').replaceChildren();
+  $('drop').hidden = false; $('save').disabled = true; b.hidden = true;
+  $('fname').textContent = 'No file selected';
+  btns(); $('ws').scrollTop = 0;
+}
+$('close').addEventListener('click', closeFile);
+
 // ---------- wiring ----------
 document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.m)));
 $('file').addEventListener('change', e => { openFile(e.target.files[0]); e.target.value = ''; });
@@ -743,7 +779,7 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && S.sel) { e.preventDefault(); removeSel(); }
+  else if (S.sel && (e.key === 'Delete' || (e.key === 'Backspace' && byId(S.sel)?.type !== 'text'))) { e.preventDefault(); removeSel(); }
   else if (S.sel && e.key.startsWith('Arrow')) {
     const o = byId(S.sel); if (!o) return; e.preventDefault();
     const st = e.shiftKey ? 5 : 0.5; push();
